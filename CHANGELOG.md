@@ -2,6 +2,14 @@
 
 All notable changes to the hermes-voice-ha-integration project.
 
+## [0.0.13] — 2026-11-30
+
+### Maintenance
+- Add bounded weekly GitHub Actions updates and group routine Python dependency updates, leaving majors in separate reviewed bot PRs.
+- Track shared project instructions. Source maintenance only: no tag, publication, installation, or runtime activation is implied.
+- Declare the dependencies already imported by tests; exercise the current routing seam and compare release surfaces to the canonical version instead of stale literals.
+- Keep wake-word/audio unit fakes independent of optional hardware SDK installation, and document the separately exercised Hermes-source integration fixture.
+
 ## [0.0.12] — 2026-06-26
 
 ### Fixed

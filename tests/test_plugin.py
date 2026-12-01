@@ -13,11 +13,14 @@ import json
 import os
 import re
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+RELEASE_VERSION = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]["version"]
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -361,7 +364,7 @@ class TestPluginRegistration:
         with open(yaml_path) as f:
             data = yaml.safe_load(f)
         assert data["name"] == "home_assistant"
-        assert data["version"] == "0.0.12"
+        assert data["version"] == RELEASE_VERSION
         assert "on_session_start" in data["hooks"]
 
     def test_voice_stack_plugin_yaml_valid(self):
@@ -371,7 +374,7 @@ class TestPluginRegistration:
         with open(yaml_path) as f:
             data = yaml.safe_load(f)
         assert data["name"] == "voice_stack"
-        assert data["version"] == "0.0.12"
+        assert data["version"] == RELEASE_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -611,7 +614,7 @@ class TestObservability:
         assert data["domain"] == "hermes"
         assert data["config_flow"] is True
         assert "iot_class" in data
-        assert data["version"] == "0.0.12"
+        assert data["version"] == RELEASE_VERSION
 
     def test_config_flow_translations_are_packaged_for_ha_ui(self):
         """HA must ship runtime translations, not only source strings.json."""
@@ -660,7 +663,7 @@ class TestAddonStructure:
         with open(config_path) as f:
             data = yaml.safe_load(f)
         assert data["name"] == "Hermes Voice Assistant"
-        assert data["version"] == "0.0.12"
+        assert data["version"] == RELEASE_VERSION
         assert data["slug"] == "hermes_voice"
         assert "arch" in data
         assert "amd64" in data["arch"] or "aarch64" in data["arch"]
@@ -984,8 +987,8 @@ class TestWakeWordEngine:
 
     def test_openwakeword_reuses_model_and_stream_across_timeouts(self, monkeypatch):
         import time
-        from openwakeword import model as model_module
-        import pyaudio
+        import sys
+        from types import SimpleNamespace
         from plugins.voice_stack.engines.wake_word import OpenWakeWordEngine
 
         model_inits = []
@@ -1017,8 +1020,12 @@ class TestWakeWordEngine:
             def terminate(self):
                 return None
 
-        monkeypatch.setattr(model_module, "Model", FakeModel)
-        monkeypatch.setattr(pyaudio, "PyAudio", FakePyAudio)
+        # The wrapper contract uses fakes, not model downloads or audio devices.
+        # openwakeword's Linux tflite-runtime dependency has no Python 3.12 wheel.
+        model_module = SimpleNamespace(Model=FakeModel)
+        monkeypatch.setitem(sys.modules, "openwakeword", SimpleNamespace(model=model_module))
+        monkeypatch.setitem(sys.modules, "openwakeword.model", model_module)
+        monkeypatch.setitem(sys.modules, "pyaudio", SimpleNamespace(PyAudio=FakePyAudio, paInt16=8))
         monkeypatch.setattr(time, "monotonic", lambda: next(clock))
 
         engine = OpenWakeWordEngine(model_paths=["hey_jarvis.onnx"], threshold=0.4)
@@ -1854,7 +1861,7 @@ class TestVoicePluginInit:
         assert "HERMES_WAKE_CUE_OUTPUT" in data["config"]
         assert "HERMES_WAKE_CUE_TEXT" in data["config"]
         assert "HERMES_STT_FOLLOW_UP_MIN_CONFIDENCE" in data["config"]
-        assert data["version"] == "0.0.12"
+        assert data["version"] == RELEASE_VERSION
 
     def test_voice_enable_passes_alexa_target_to_pipeline(self, monkeypatch):
         import plugins.voice_stack as voice_stack
@@ -2869,9 +2876,9 @@ class TestVoiceLifecycleRobustness:
         import plugins.voice_stack as voice_stack
         from plugins.voice_stack import music
 
-        def boom(_text):
+        def boom(*_args, **_kwargs):
             raise music.TypeSafeUnavailable("down")
-        monkeypatch.setattr(music, "_classify", boom, raising=False)
+        monkeypatch.setattr(music, "select_route", boom)
         monkeypatch.setattr(music, "_write_telemetry", lambda *a, **k: None, raising=False)
         assert voice_stack._resolve_music_request(
             object(), "Play Nelly Furtado"

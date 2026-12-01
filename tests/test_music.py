@@ -791,9 +791,9 @@ def test_featured_collab_unavailable_returns_exact_string(monkeypatch):
         pass
     monkeypatch.setattr(music, "_write_telemetry", swallow, raising=False)
 
-    def boom(_primary, _featured, _transcript, _confidence):
+    def boom(*_args, **_kwargs):
         raise music.TypeSafeUnavailable("boom")
-    monkeypatch.setattr(music, "_resolve_collab_artists", boom, raising=False)
+    monkeypatch.setattr(music, "select_route", boom)
     out = _resolve_music_request(
         context(), "play latest song featuring Stromae"
     )
@@ -818,9 +818,9 @@ def test_unavailable_api_returns_exact_string(monkeypatch):
         pass
     monkeypatch.setattr(music, "_write_telemetry", swallow, raising=False)
 
-    def boom(_text):
+    def boom(*_args, **_kwargs):
         raise music.TypeSafeUnavailable("boom")
-    monkeypatch.setattr(music, "_classify", boom, raising=False)
+    monkeypatch.setattr(music, "select_route", boom)
     out = _resolve_music_request(context(), "Play Nelly Furtado")
     assert out == "TypeSafe API (Jev)  is unavailable"
 
@@ -855,9 +855,9 @@ def test_resolve_does_not_fall_back_to_raw_passthrough_when_unavailable(monkeypa
         pass
     monkeypatch.setattr(music, "_write_telemetry", swallow, raising=False)
 
-    def boom(_text):
+    def boom(*_args, **_kwargs):
         raise music.TypeSafeUnavailable("boom")
-    monkeypatch.setattr(music, "_classify", boom, raising=False)
+    monkeypatch.setattr(music, "select_route", boom)
     out = _resolve_music_request(context(), "Play songs by Nelly Furtado on Amazon Music")
     # The exact string must win over any raw command fallback.
     assert out == "TypeSafe API (Jev)  is unavailable"
@@ -950,7 +950,7 @@ def test_repair_outage_returns_exact_unavailable(monkeypatch):
     def boom(*_a, **_k):
         raise music.TypeSafeUnavailable("boom")
 
-    monkeypatch.setattr(music, "_jev_select_artist", boom, raising=False)
+    monkeypatch.setattr(music, "select_route", boom)
     out = _resolve_music_request(
         context(), "stay to the loop featuring stormlight", confidence=0.3
     )

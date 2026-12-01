@@ -1,11 +1,23 @@
-# Dependabot configuration
+# Free GitHub-native updates; every PR remains subject to review and gates.
 version: 2
 updates:
-  - package-ecosystem: "pip"
-    directory: "/"
+  - package-ecosystem: pip
+    directory: /
     labels:
       - "pr: dependency-update"
     schedule:
       interval: weekly
       time: "06:00"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 3
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

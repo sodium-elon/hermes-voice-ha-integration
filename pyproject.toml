@@ -1,6 +1,6 @@
 [project]
 name = "hermes-voice-ha-integration"
-version = "0.0.12"
+version = "0.0.13"
 description = "Home Assistant voice stack integration for Hermes Agent"
 authors = [{name = "Sam Russell", email = "rusty4444@users.noreply.github.com"}]
 license = "MIT"
@@ -21,6 +21,13 @@ dev = [
     "pytest-cov>=5",
     "PyYAML>=6.0",
     "build>=1.2",
+    "Jinja2>=3.1",
+    "requests>=2.32",
+    "numpy>=1.26",
+    "duckdb>=1.0",
+    "Metaphone>=0.6",
+    "typesafe-sdk>=0.7",
+    "python-dotenv>=1.0",
 ]
 
 voice = [

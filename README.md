@@ -29,6 +29,30 @@ The Python wheel is intentionally plugin-focused. Use the GitHub tag or source d
 
 > **Release:** `v0.0.12` — ships the Hermes-side `assist_query` receiver and bumps all install surfaces past the stale `v0.0.11` metadata.
 
+> **Fork source maintenance:** `v0.0.13` adds reviewed dependency-bot coverage.
+> This source version is untagged and unpublished; installed integrations are not
+> upgraded by merging it. The existing upstream installation reference below is
+> unchanged.
+
+### Maintenance validation
+
+Install test tooling with `python -m pip install -e '.[dev]'`, then run
+`python -m pytest -q`. Network and device calls remain blocked by the test
+fixtures. The wake-word reuse test supplies the same model/audio fakes it
+asserts against; it does not need microphone drivers or model downloads.
+
+The real session-title integration test additionally needs a **source-only**
+Hermes checkout on `PYTHONPATH`:
+
+```sh
+PYTHONPATH=/path/to/hermes-source python -B -m pytest -q tests/test_recording_host_titles.py
+```
+
+Run that additional integration gate when a Hermes source fixture is available;
+portable CI reports an explicit skip otherwise. It writes only its temporary
+SQLite fixture, never the installed Hermes database or profile. No installed
+gateway, Home Assistant instance, token, or speaker is needed.
+
 ---
 
 ## What you get

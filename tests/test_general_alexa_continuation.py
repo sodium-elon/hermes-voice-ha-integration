@@ -111,6 +111,11 @@ async def test_delayed_general_reply_then_farewell_reaches_closing_judge(monkeyp
         reply = await ask(confirmation.LAUNCH)
         assert reply["text"] == "The answer is now complete."
         assert reply["reprompt"] == confirmation.READY
+        # Launch is signalled inside delivery, before the completion callback's
+        # finally block releases turn ownership. Wait for that real release
+        # before exercising a subsequent farewell; no timing sleeps or bypass.
+        assert voice._ALEXA_TURN_LOCK.acquire(timeout=2)
+        voice._ALEXA_TURN_LOCK.release()
         end = await ask("Thanks, that's all.")
         assert end["text"] == voice.conversation_end.END_SIGNAL
         assert calls == ["Explain the tides"]

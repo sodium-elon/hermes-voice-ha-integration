@@ -1,13 +1,14 @@
 """Fresh recorded sessions must satisfy the real Hermes title uniqueness rule."""
-import sys
+import pytest
 import requests
 from plugins.voice_stack import sessions_api
 from test_recording_sessions_api import recording, prompt, Response, stream
 
 
 def test_recorded_sessions_survive_real_host_title_uniqueness(recording, monkeypatch, tmp_path):
-    sys.path.insert(0, '/home/john/.hermes/hermes-agent')
-    from hermes_state import SessionDB
+    # Portable CI has no Hermes checkout. Run this additional integration gate
+    # with an explicitly supplied read-only source fixture on PYTHONPATH.
+    SessionDB = pytest.importorskip("hermes_state", reason="requires the separate Hermes source integration fixture").SessionDB
     db = SessionDB(tmp_path / 'isolated-state.db')
     db.create_session('old-voice', 'api_server')
     db.set_session_title('old-voice', 'Voice (Hey Jarvis)')
