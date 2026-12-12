@@ -7,6 +7,7 @@ physical audibility, and an old playing state is not evidence for a new request.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import logging
 import re
 import time
@@ -104,11 +105,41 @@ def observation(command, baseline, current, sent_at_ms):
         }
     if fresh_response and attrs.get("last_called_summary") and not command_matches:
         return {"status": "unverified", "reason": "another_command_observed"}
+    # History and media are independent feeds. Refreshing last_called (or HA's
+    # last_updated) does not make an older media-position snapshot current.
+    # Keep observing: a later media refresh or Alexa rejection may still arrive.
+    media_updated_at = attrs.get("media_position_updated_at")
+    if fresh_response and command_matches and media_updated_at is not None:
+        reason = None
+        try:
+            media_time = datetime.fromisoformat(media_updated_at)
+            if media_time.tzinfo is None:
+                raise ValueError("Media timestamp must include a timezone")
+            if media_time.timestamp() * 1000 < sent_at_ms:
+                reason = "stale_media_telemetry"
+        except (TypeError, ValueError, OverflowError):
+            reason = "invalid_media_timestamp"
+        if reason:
+            return {
+                "status": "unverified",
+                "reason": reason,
+                "verification_scope": "media_freshness",
+                "command_observed": True,
+                "media_position_updated_at": media_updated_at,
+            }
     # No baseline means a change cannot be attributed to this dispatch.
     changed = baseline is not None and (
         _media(current) != _media(baseline)
         or (baseline.get("state") != "playing" and current.get("state") == "playing")
     )
+    if fresh_response and command_matches and baseline is not None and not changed:
+        return {
+            "status": "unverified",
+            "reason": "command_observed_no_media_change",
+            "command_observed": True,
+            "selection_identity": "unverified",
+            "media_position_updated_at": media_updated_at,
+        }
     if (
         current.get("state") == "playing"
         and changed
