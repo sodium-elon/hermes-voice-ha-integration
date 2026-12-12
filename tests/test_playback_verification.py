@@ -3,6 +3,8 @@
 import asyncio
 import copy
 
+import pytest
+
 from plugins.voice_stack import ha_conversation as ha
 from plugins.voice_stack import playback_verification as pv
 
@@ -107,6 +109,171 @@ def test_playlist_activity_does_not_claim_playlist_identity():
     result = pv.observation(command, BASE, current, 2000)
     assert result["status"] == "unverified"
     assert result["reason"] == "playback_changed_selection_not_identified"
+
+
+def test_post_update_french_playlist_station_replay_does_not_verify_selection():
+    # Characterization of John's failed post-AMP-update test, not a selection
+    # fix. The idle baseline and relative clocks are synthetic: no pre-dispatch
+    # HA snapshot was captured by this investigation. Track/station names and
+    # the exact command are observed evidence; no Amazon handler is inferred.
+    command = "Play the playlist 70s French Pop Essentials on Apple Music"
+    baseline = state(last_called_response="")
+    baseline["state"] = "idle"
+    current = state(
+        media_title="Mysterious Girl",
+        media_artist="Peter Andre",
+        media_album_name="John’s Station",
+        media_content_type="music",
+        media_position_updated_at="1970-01-01T00:00:03+00:00",
+        last_called_timestamp=3000,
+        last_called_summary=command,
+        last_called_response="",
+    )
+    assert pv.observation(command, baseline, current, 2000) == {
+        "status": "unverified",
+        "reason": "playback_changed_selection_not_identified",
+        "verification_scope": "selection_identity",
+        "playback_state": "playing",
+        "media_title": "Mysterious Girl",
+        "media_artist": "Peter Andre",
+    }
+
+
+@pytest.mark.parametrize("command", [
+    "Play the playlist 70s French Pop Essentials on Apple Music",
+    "Play the song Cette année-là by Claude François on Apple Music",
+    "Play French 70s music on Apple Music",
+])
+def test_fresh_command_history_cannot_refresh_stale_media(command):
+    # Independent feed regression: new history must not refresh old media.
+    sent_at_ms = 1796992800000  # 2026-12-11T12:40:00Z
+    baseline = state(media_position_updated_at="2026-12-11T12:32:35.622637+00:00")
+    current = state(
+        media_title="Cette année-là",
+        media_artist="Claude François",
+        media_content_type="music",
+        media_position_updated_at="2026-12-11T12:32:35.622637+00:00",
+        last_called_timestamp=sent_at_ms + 500,
+        last_called_summary=command,
+        last_called_response=None,
+    )
+    current["last_updated"] = "2026-12-11T12:42:35.355516+00:00"
+    result = pv.observation(command, baseline, current, sent_at_ms)
+    assert result is not None
+    assert result["status"] == "unverified"
+    assert result["reason"] == "stale_media_telemetry"
+    assert result["command_observed"] is True
+    assert result["media_position_updated_at"] == current["attributes"]["media_position_updated_at"]
+
+
+def test_incident_history_seen_with_unchanged_radio_is_explicitly_inconclusive():
+    command = "Play the playlist Duos français les années 70 on Apple Music"
+    baseline = state(
+        media_title="SR P3",
+        media_artist="Vi älskar ny musik",
+        media_position_updated_at="2026-12-11T12:32:35.622637+00:00",
+    )
+    current = copy.deepcopy(baseline)
+    current["attributes"].update(
+        last_called_summary=command,
+        last_called_timestamp=1796992343467,
+        last_called_response=None,
+    )
+    # The media clock is AFTER this command, not before it. It still cannot
+    # identify a selection when the radio metadata has not changed at all.
+    result = pv.observation(command, baseline, current, 1796992343000)
+    assert result is not None
+    assert result["status"] == "unverified"
+    assert result["reason"] == "command_observed_no_media_change"
+    assert result["command_observed"] is True
+    assert result["selection_identity"] == "unverified"
+
+
+@pytest.mark.parametrize("timestamp", ["", False, 0, {}, [], "invalid", "2026-12-11T12:40:00"])
+def test_invalid_media_timestamp_cannot_verify_matching_selection(timestamp):
+    current = state(
+        media_title="Rose rouge",
+        media_artist="St Germain",
+        media_album_name="Boulevard",
+        media_position_updated_at=timestamp,
+        last_called_timestamp=3000,
+        last_called_response=None,
+    )
+    result = pv.observation(COMMAND, BASE, current, 2000)
+    assert result is not None
+    assert result["status"] == "unverified"
+    assert result["reason"] == "invalid_media_timestamp"
+
+
+@pytest.mark.parametrize("outcome", ["verified", "failed", "unverified"])
+def test_poller_waits_past_stale_media_without_replaying(monkeypatch, outcome):
+    from types import SimpleNamespace
+
+    clock = [0.0]
+    calls = []
+    reads = []
+    sent_at_ms = 1796992800000
+    stale = state(
+        media_position_updated_at="2026-12-11T12:32:35.622637+00:00",
+        last_called_timestamp=sent_at_ms + 500,
+        last_called_response=None,
+    )
+    fresh = state(
+        media_title="Rose rouge",
+        media_artist="St Germain",
+        media_album_name="Boulevard",
+        media_position_updated_at="2026-12-11T13:40:01+01:00",
+        last_called_timestamp=sent_at_ms + 500,
+        last_called_response=None,
+    )
+    rejection = copy.deepcopy(stale)
+    rejection["attributes"]["last_called_response"] = "I can't find that album"
+
+    async def read(*args, **kwargs):
+        reads.append(1)
+        if len(reads) == 1 or outcome == "unverified":
+            return stale
+        return fresh if outcome == "verified" else rejection
+
+    async def sleep(seconds):
+        clock[0] += seconds
+
+    class Response:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        async def read(self):
+            return b"[]"
+
+    class Session:
+        def post(self, url, **kwargs):
+            calls.append((url, kwargs["json"]))
+            return Response()
+
+    monkeypatch.setattr(pv, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(pv, "read_player", read)
+    monkeypatch.setattr(pv.asyncio, "sleep", sleep)
+    result = asyncio.run(pv.verify(
+        Session(), "http://ha.test", {}, "media_player.test", COMMAND,
+        BASE, sent_at_ms, timeout=5,
+    ))
+    assert len(reads) >= 2
+    assert result["status"] == outcome
+    assert result["audibility"] == "unverified"
+    if outcome == "unverified":
+        assert result["reason"] == "stale_media_telemetry"
+        assert result["command_observed"] is True
+    assert calls
+    assert all(url in {
+        "http://ha.test/api/services/alexa_media/update_last_called",
+        "http://ha.test/api/services/homeassistant/update_entity",
+    } for url, payload in calls)
 
 
 def test_poller_refreshes_then_detects_failure_without_replaying(monkeypatch):

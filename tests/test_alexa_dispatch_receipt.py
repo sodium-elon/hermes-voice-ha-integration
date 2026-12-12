@@ -48,3 +48,50 @@ def test_valid_state_list_is_acceptance_not_playback(transport, raw):
     assert result['command']=='Play jazz music on Apple Music'
     assert calls[0][1]['json']['media_content_type']=='custom'
     assert calls[0][1]['json']['entity_id']=='media_player.test_echo'
+
+
+@pytest.mark.parametrize('title', [
+    '60s French Pop Essentials',
+    '1970 hits français',
+    'Duos français des années 1970',
+])
+def test_named_playlist_binds_apple_provider_and_playlist_search(transport, title):
+    calls = transport(b'[]')
+    command = f'Play the playlist {title} on Apple Music'
+    result = ha.play_alexa_media(command, 'media_player.test_echo')
+    assert result['ok'] is True
+    assert result['command'] == command
+    assert result['acceptance_kind'] == 'ha_accepted_unverified'
+    assert len(calls) == 1
+    assert calls[0][0] == 'http://ha.test/api/services/media_player/play_media'
+    assert calls[0][1]['json'] == {
+        'entity_id': 'media_player.test_echo',
+        'media_content_type': 'APPLE_MUSIC',
+        'media_content_id': f'playlist {title}',
+    }
+
+
+@pytest.mark.parametrize('command', [
+    'Play the song Complicated by Miss Li on Apple Music',
+    'Play the album Blue by Joni Mitchell on Apple Music',
+    'Play songs by Barbara on Apple Music',
+    'Shuffle music by Dalida on Apple Music',
+])
+def test_non_playlist_commands_keep_existing_custom_transport(transport, command):
+    calls = transport(b'[]')
+    result = ha.play_alexa_media(command, 'media_player.test_echo')
+    assert result['ok'] is True
+    assert len(calls) == 1
+    assert calls[0][1]['json']['media_content_type'] == 'custom'
+    assert calls[0][1]['json']['media_content_id'] == command
+
+
+def test_playlist_rejected_ack_does_not_retry_as_generic_custom(transport):
+    calls = transport(b'{"error":"provider rejected"}')
+    result = ha.play_alexa_media(
+        'Play the playlist 60s French Pop Essentials on Apple Music',
+        'media_player.test_echo',
+    )
+    assert result['ok'] is False
+    assert len(calls) == 1
+    assert calls[0][1]['json']['media_content_type'] == 'APPLE_MUSIC'

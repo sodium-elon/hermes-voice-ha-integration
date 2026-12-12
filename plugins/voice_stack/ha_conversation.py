@@ -122,6 +122,13 @@ async def _async_play_alexa_media(command: str, target: str) -> Dict[str, Any]:
         "media_content_type": "custom",
         "media_content_id": command,
     }
+    # Keep the guarded spoken-command interface, but bind named-playlist
+    # searches to Apple's provider instead of the generic Alexa TextCommand.
+    # This still resolves by search phrase, not by a catalog playlist ID.
+    playlist = re.fullmatch(r"Play the playlist (.+) on Apple Music", command, re.IGNORECASE)
+    if playlist:
+        payload["media_content_type"] = "APPLE_MUSIC"
+        payload["media_content_id"] = f"playlist {playlist.group(1).strip()}"
     if __package__:
         from . import playback_verification
     else:
