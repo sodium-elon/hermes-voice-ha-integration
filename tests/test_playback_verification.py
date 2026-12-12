@@ -49,6 +49,69 @@ def test_rejection_for_another_command_is_not_assigned_to_this_request():
     assert result == {"status": "unverified", "reason": "another_command_observed"}
 
 
+def test_different_history_preserves_independent_fresh_music_observation():
+    # Synthetic dispatch baseline/clocks: the incident receipt did not retain
+    # its actual before/after snapshots. Never infer provider-generated history.
+    command = "Play the playlist 60s French Pop Essentials on Apple Music"
+    current = state(
+        last_called_timestamp=3000,
+        last_called_summary="open Hermes Assistant",
+        last_called_response="",
+        media_title="Toujours un coin qui me rappelle",
+        media_artist="Eddy Mitchell",
+        media_content_type="music",
+        media_position_updated_at="1970-01-01T00:00:03+00:00",
+    )
+    result = pv.observation(command, BASE, current, 2000)
+    assert result["status"] == "unverified"
+    assert result["reason"] == "another_command_observed"
+    assert result["playback_state"] == "playing"
+    assert result["media_title"] == "Toujours un coin qui me rappelle"
+    assert result["media_artist"] == "Eddy Mitchell"
+    assert result["command_correlation"] == "unverified"
+    assert result["selection_identity"] == "unverified"
+
+
+@pytest.mark.parametrize("override", [
+    {"media_position_updated_at": None},
+    {"media_position_updated_at": "invalid"},
+    {"media_position_updated_at": "1970-01-01T00:00:03"},
+    {"media_position_updated_at": "1970-01-01T00:00:01+00:00"},
+    {"media_content_type": "video"},
+    {"media_title": ""},
+])
+def test_different_history_never_promotes_stale_or_invalid_music(override):
+    current = state(
+        last_called_timestamp=3000,
+        last_called_summary="set an alarm",
+        media_title="New song",
+        media_content_type="music",
+        media_position_updated_at="1970-01-01T00:00:03+00:00",
+    )
+    current["attributes"].update(override)
+    assert pv.observation(COMMAND, BASE, current, 2000) == {
+        "status": "unverified", "reason": "another_command_observed",
+    }
+
+
+def test_different_history_requires_baseline_change_and_playing_state():
+    current = state(
+        last_called_timestamp=3000,
+        last_called_summary="set an alarm",
+        media_title="New song",
+        media_content_type="music",
+        media_position_updated_at="1970-01-01T00:00:03+00:00",
+    )
+    for baseline in (None, BASE):
+        current["state"] = "paused"
+        assert "playback_state" not in pv.observation(COMMAND, baseline, current, 2000)
+    current["state"] = "playing"
+    assert "playback_state" not in pv.observation(COMMAND, None, current, 2000)
+    unchanged = copy.deepcopy(current)
+    unchanged["attributes"]["last_called_timestamp"] = 1000
+    assert "playback_state" not in pv.observation(COMMAND, unchanged, current, 2000)
+
+
 def test_success_requires_matching_fresh_media():
     current = state(
         media_title="Rose rouge",
