@@ -104,7 +104,36 @@ def observation(command, baseline, current, sent_at_ms):
             "alexa_response": str(attrs["last_called_response"])[:500],
         }
     if fresh_response and attrs.get("last_called_summary") and not command_matches:
-        return {"status": "unverified", "reason": "another_command_observed"}
+        result = {"status": "unverified", "reason": "another_command_observed"}
+        # A different history entry prevents attributing playback to this
+        # request, but must not erase independently fresh music telemetry.
+        # Provider-bound searches need not echo the original spoken command;
+        # do not invent an alias or treat that possibility as correlation.
+        try:
+            timestamp = attrs.get("media_position_updated_at")
+            if not isinstance(timestamp, str):
+                raise ValueError("Missing media timestamp")
+            media_time = datetime.fromisoformat(timestamp)
+            fresh_media = media_time.tzinfo is not None and media_time.timestamp() * 1000 >= sent_at_ms
+        except (TypeError, ValueError, OverflowError):
+            fresh_media = False
+        if (
+            fresh_media
+            and baseline is not None
+            and (_media(current) != _media(baseline) or baseline.get("state") != "playing")
+            and current.get("state") == "playing"
+            and attrs.get("media_content_type") == "music"
+            and attrs.get("media_title")
+        ):
+            return {
+                **result,
+                "playback_state": "playing",
+                "media_title": attrs.get("media_title"),
+                "media_artist": attrs.get("media_artist"),
+                "command_correlation": "unverified",
+                "selection_identity": "unverified",
+            }
+        return result
     # History and media are independent feeds. Refreshing last_called (or HA's
     # last_updated) does not make an older media-position snapshot current.
     # Keep observing: a later media refresh or Alexa rejection may still arrive.
